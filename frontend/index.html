@@ -17,16 +17,17 @@
         <a href="#dashboard">Dashboard</a>
         <a href="#stocks">Akcie</a>
         <a href="#etf">ETF</a>
+        <a href="#gold">Zlato</a>
         <a href="#predictions">Predikce</a>
         <a href="#portfolio">Portfolio</a>
       </nav>
-      <p class="sidebar__foot">Osobní analytika <span>v1.0</span></p>
+      <p class="sidebar__foot">Osobní analytika <span>v1.1</span></p>
     </aside>
     <main>
       <header class="topbar">
         <p class="eyebrow">MARKETPREDICT / PŘEHLED</p>
         <h1>Tržní přehled</h1>
-        <p>Závěrečné denní ceny v USD, technická analýza a vlastní portfolio.</p>
+        <p>Závěrečné ceny v USD a EUR, výkupní ceník zlata v CZK a vlastní portfolio.</p>
       </header>
       <section id="dashboard" class="panel" aria-labelledby="market-title">
         <div class="section-head">
@@ -54,9 +55,18 @@
           </div>
         </div>
         <p id="chart-status" role="status" class="status"></p>
-        <div id="price-chart" aria-label="Graf denních cen v USD"></div>
+        <div id="price-chart" aria-label="Graf vývoje ceny"></div>
         <dl class="metrics" id="indicators" aria-label="Technické indikátory"></dl>
-        <p class="muted">SMA: klouzavý průměr závěrečných cen za 20 nebo 50 seancí. RSI: relativní síla za 14 seancí. Ceny nejsou upravené o dividendy ani splity.</p>
+        <p class="muted">SMA: klouzavý průměr závěrečných cen za 20 nebo 50 seancí. RSI: relativní síla za 14 seancí. Graf používá sloupec Close, nikoli výnos se započtenými dividendami.</p>
+      </section>
+      <section id="gold" class="panel" aria-labelledby="gold-title">
+        <p class="eyebrow">FYZICKÉ ZLATO / IBIS INGOLD</p>
+        <h2 id="gold-title">PAMP Lady Fortuna · 10 g</h2>
+        <p>Výkupní cena v CZK. Cena za gram vychází z celého 10g slitku, ne z ceny samostatného 1g slitku.</p>
+        <dl id="gold-metrics" class="metrics"></dl>
+        <p id="gold-status" class="status" role="status">Načítám výkupní ceník…</p>
+        <p class="muted">Celková ceníková cena zahrnuje prémie IBIS a iiplan® podle podmínek prodejce. Není to závazná nabídka, spotová cena ani prodejní cena e-shopu.</p>
+        <a href="https://ibisingold.com/informace/vykup?currency=CZK&amp;weight=10" target="_blank" rel="noopener noreferrer">Výkupní ceník a podmínky IBIS InGold</a>
       </section>
       <section id="predictions" class="panel" aria-labelledby="prediction-title">
         <p class="eyebrow">EXPERIMENT</p><h2 id="prediction-title">Predikce směru</h2>
@@ -67,7 +77,7 @@
       </section>
       <section id="portfolio" class="panel" aria-labelledby="portfolio-title">
         <p class="eyebrow">OSOBNÍ EVIDENCE V USD</p><h2 id="portfolio-title">Portfolio</h2>
-        <p>Zapisuj již provedené nákupy a prodeje. Aplikace neposílá žádné obchodní příkazy.</p>
+        <p>Zapisuj již provedené nákupy a prodeje instrumentů v USD. VWCE a zlato jsou v této verzi pouze pro sledování cen. Aplikace neposílá žádné obchodní příkazy.</p>
         <form id="trade-form">
           <fieldset id="trade-fields" disabled>
             <legend>Nová transakce</legend>

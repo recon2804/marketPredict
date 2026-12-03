@@ -28,3 +28,9 @@ Používá se [Alpha Vantage](https://www.alphavantage.co/documentation/). Serve
 - `npm test` v adresáři `backend`: kvóta a cache, časové intervaly, indikátory, logika portfolia a vstupní HTTP rozhraní.
 - Pro integrační test nastav `TEST_MONGODB_URI` na testovací instanci MongoDB a spusť `npm test`. Test vytvoří a po doběhu odstraní vlastní dočasnou databázi, nesahá na portfolio.
 - Grafy používají [TradingView Lightweight Charts](https://www.tradingview.com/lightweight-charts/).
+
+## Verze 1.1: VWCE a fyzické zlato
+
+- **VWCE:** Vanguard FTSE All-World UCITS ETF (Acc), ISIN `IE00BK5BQT80`, kotace **Xetra v EUR**. [Vanguard](https://www.vanguard.co.uk/professional/product/etf/equity/9679/IE00BK5BQT80) uvádí USD jako základní měnu fondu, ne jako měnu této kotace. Aplikace čte denní závěry ze [stránky historie Yahoo Finance](https://finance.yahoo.com/quote/VWCE.DE/history/) (přibližně rok); pro „Vše“ načítá dostupnou delší řadu a zobrazuje její skutečnou frekvenci. Dnešní cenu zahrnuje nejdřív v 18:00 středoevropského místního času. Nepotřebuje klíč Alpha Vantage.
+- **PAMP Lady Fortuna 10 g:** sekce Zlato čte veřejný [výkupní ceník IBIS InGold](https://ibisingold.com/informace/vykup?currency=CZK&weight=10). Zobrazuje cenu kovu a celkovou ceníkovou výkupní cenu s případnými prémiemi, v CZK za celý slitek a za gram (děleno 10), včetně času ceníku. Prémie se uplatňují podle podmínek prodejce. Nejde o prodejní cenu e-shopu ani o závaznou výkupní nabídku.
+- Oba nové zdroje používají vyrovnávací paměť. Při chybě zobrazí poslední dostupnou hodnotu s upozorněním, pokud ji mají. Jinak oznámí nedostupnost. Transakční portfolio nadále vede jen instrumenty v USD; EUR a CZK se s USD nesčítají.

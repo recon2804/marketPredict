@@ -3,10 +3,11 @@ import {monthStart} from './periods.mjs';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
-const currency = new Intl.NumberFormat('cs-CZ', {style: 'currency', currency: 'USD'});
+const currencies = new Map(['USD', 'EUR', 'CZK'].map(code => [code,
+    new Intl.NumberFormat('cs-CZ', {style: 'currency', currency: code})]));
 const numeric = new Intl.NumberFormat('cs-CZ', {maximumFractionDigits: 6});
 const percent = new Intl.NumberFormat('cs-CZ', {style: 'percent', maximumFractionDigits: 1});
-const formatMoney = n => Number.isFinite(n) ? currency.format(n) : '—';
+const formatMoney = (n, code = 'USD') => Number.isFinite(n) && currencies.has(code) ? currencies.get(code).format(n) : '—';
 const localDate = () => {
     const d = new Date();
     return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-');
@@ -63,10 +64,10 @@ function renderCatalog() {
         button.setAttribute('aria-pressed', String(item.symbol === selected));
         const quote = quotes.get(item.symbol);
         const change = quote ? percent.format(quote.changePercent / 100) : '';
-        const status = quote ? `${quote.day} · ${change}${quote.stale ? ' · uložená cena' : ''}` :
+        const status = quote ? `${quote.day} · ${change}${quote.source ? ' · ' + quote.source : ''}${quote.stale ? ' · uložená cena' : ''}` :
             quoteErrors.has(item.symbol) ? 'Cena není dostupná' : 'Načítám cenu…';
-        button.append(textEl('strong', item.symbol), textEl('span', item.name, 'muted'),
-            textEl('b', formatMoney(quote?.price)), textEl('small', status, 'muted'));
+        button.append(textEl('strong', item.symbol), textEl('span', item.exchange ? `${item.name} · ${item.exchange}` : item.name, 'muted'),
+            textEl('b', formatMoney(quote?.price, item.currency)), textEl('small', status, 'muted'));
         return button;
     }));
     if (!listed.length) content.append(textEl('p', 'Žádné výsledky.', 'muted'));
@@ -104,6 +105,7 @@ const chart = window.LightweightCharts?.createChart(chartHost, {
 const series = chart && Object.values(colors).map(color => chart.addLineSeries({color, lineWidth: 2, priceLineVisible: false}));
 function needsWeekly() {
     if (!history || history.outputsize !== 'compact') return false;
+    if (history.symbol === 'VWCE') return period === 'ALL';
     const min = monthStart(history.last, period);
     return period === 'ALL' || history.points.length >= 100 && min && history.first > min;
 }
@@ -121,9 +123,11 @@ function draw() {
     const visible = points => min ? points.filter(p => p.time >= min) : points;
     const needsLong = needsWeekly();
     const chartData = needsLong && weekly ? weekly : history;
-    const isWeekly = chartData === weekly;
+    const isWeekly = chartData.frequency === 'weekly';
+    const currency = history.currency;
+    chart?.applyOptions({localization: {priceFormatter: price => formatMoney(price, currency)}});
     const dates = visible(chartData.points);
-    const {sma20, sma50, rsi, experiment} = history.analytics;
+    const {sma20, sma50, rsi, experiment} = history.analytics ?? {sma20: [], sma50: [], rsi: []};
     [dates, isWeekly ? [] : visible(sma20), isWeekly ? [] : visible(sma50)].forEach((list, i) => series?.[i].setData(list));
     if (chart && dates.length) chart.timeScale().fitContent();
     const start = dates[0]?.time ?? history.first;
@@ -138,8 +142,8 @@ function draw() {
     ].filter(Boolean).join(' ');
     const last = list => list.at(-1)?.value;
     metrics($('#indicators'), [
-        ['Poslední závěr', formatMoney(last(history.points))],
-        ['SMA 20', formatMoney(last(sma20))], ['SMA 50', formatMoney(last(sma50))],
+        ['Poslední závěr', formatMoney(last(history.points), currency)],
+        ['SMA 20', formatMoney(last(sma20), currency)], ['SMA 50', formatMoney(last(sma50), currency)],
         ['RSI 14', rsi.length ? last(rsi).toFixed(1) : '—']
     ]);
     $('#prediction-status').textContent = experiment
@@ -174,7 +178,7 @@ async function loadHistory() {
     history = null;
     weekly = weeklyState = null;
     const item = catalog.find(x => x.symbol === symbol);
-    $('#chart-title').textContent = item ? `${item.symbol} · ${item.name}` : symbol;
+    $('#chart-title').textContent = item ? [item.symbol, item.name, item.currency, item.isin].filter(Boolean).join(' · ') : symbol;
     $('#chart-status').textContent = 'Načítám historická data…';
     $('#prediction-status').textContent = 'Čekám na historická data…';
     draw();
@@ -236,7 +240,7 @@ async function loadCatalog() {
         return;
     }
     const select = $('#trade-form [name="symbol"]');
-    select.replaceChildren(...catalog.map(item => new Option(`${item.symbol} · ${item.name}`, item.symbol)));
+    select.replaceChildren(...catalog.filter(item => item.portfolioEligible !== false).map(item => new Option(`${item.symbol} · ${item.name}`, item.symbol)));
     $('#trade-fields').disabled = !portfolio || submitting;
     renderCatalog();
 }
@@ -251,7 +255,32 @@ function route() {
         if (hash !== '#dashboard') $('#dashboard').scrollIntoView();
     }
 }
+let goldGeneration = 0;
+async function loadGold() {
+    const generation = ++goldGeneration;
+    const status = $('#gold-status');
+    status.textContent = 'Načítám výkupní ceník…';
+    try {
+        const price = await api('/gold/lady-fortuna-10g');
+        if (generation !== goldGeneration) return;
+        const money = n => formatMoney(n, price.currency);
+        metrics($('#gold-metrics'), [
+            ['Celková ceníková cena za 10 g', money(price.total.bar)],
+            ['Celková ceníková cena za 1 g', money(price.total.gram)],
+            ['Cena kovu bez prémií za 10 g', money(price.metal.bar)],
+            ['Cena kovu bez prémií za 1 g', money(price.metal.gram)]
+        ]);
+        const [date, time] = price.updatedAt.split('T');
+        const [year, month, day] = date.split('-').map(Number);
+        status.textContent = `${price.source} · ceník z ${day}. ${month}. ${year} v ${time.slice(0, 5)} · prémie za slitek: IBIS ${money(price.premiums.ibis)}, iiplan® ${money(price.premiums.iiplan)}.${price.stale ? ' Zobrazuji poslední uložený ceník.' : ''}`;
+    } catch (e) {
+        if (generation !== goldGeneration) return;
+        metrics($('#gold-metrics'), []);
+        status.textContent = e.message;
+    }
+}
 async function refresh() {
+    void loadGold();
     if (!catalog.length) await loadCatalog();
     if (catalog.length) { void loadHistory(); void loadQuotes(); }
     void loadPortfolio();

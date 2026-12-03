@@ -3,9 +3,10 @@ const express = require('express');
 const {instruments, catalog} = require('./data/instruments');
 const {createMarketService, MarketError} = require('./services/marketServices');
 const {analyze} = require('./services/analytics');
+const {createSpecialMarkets} = require('./services/specialMarkets');
 const {portfolioConnection, validateTrade} = require('./services/portfolio');
 
-function createApp({market = createMarketService(), portfolio} = {}) {
+function createApp({market = createMarketService(), special = createSpecialMarkets(), portfolio} = {}) {
     const app = express();
     app.disable('x-powered-by');
     // Personal app only. Reject external hostnames and cross-origin writes.
@@ -29,20 +30,26 @@ function createApp({market = createMarketService(), portfolio} = {}) {
         if (!item) throw new MarketError(404, 'Instrument není v katalogu.');
         return item;
     }
-    app.get('/api/health', (req, res) => res.json({status: 'ok', application: 'MarketPredict', version: '1.0'}));
+    app.get('/api/health', (req, res) => res.json({status: 'ok', application: 'MarketPredict', version: '1.1'}));
     app.get('/api/markets', (req, res) => res.json(instruments));
     app.get('/api/markets/:symbol', (req, res) => res.json(instrument(req.params.symbol)));
-    app.get('/api/markets/:symbol/quote', async (req, res) => res.json(await market.quote(instrument(req.params.symbol).symbol)));
+    app.get('/api/markets/:symbol/quote', async (req, res) => {
+        const item = instrument(req.params.symbol);
+        const quote = item.symbol === 'VWCE' ? await special.quote() : await market.quote(item.symbol);
+        res.json({...quote, currency: item.currency});
+    });
     app.get('/api/markets/:symbol/history', async (req, res) => {
         const frequency = req.query.frequency ?? 'daily';
         if (!['daily', 'weekly'].includes(frequency)) throw new MarketError(400, 'Neplatná frekvence historie.');
-        const history = await market.history(instrument(req.params.symbol).symbol, frequency);
-        res.json({...history, analytics: frequency === 'daily' ? analyze(history.points) : null});
+        const item = instrument(req.params.symbol);
+        const history = item.symbol === 'VWCE' ? await special.history(frequency) : await market.history(item.symbol, frequency);
+        res.json({...history, currency: item.currency, analytics: frequency === 'daily' ? analyze(history.points) : null});
     });
+    app.get('/api/gold/lady-fortuna-10g', async (req, res) => res.json(await special.gold()));
     app.get('/api/portfolio', async (req, res) => res.json(await portfolioOperation(() => portfolio.list())));
     app.post('/api/portfolio/trades', async (req, res) => {
         if (!req.is('application/json')) throw new MarketError(415, 'Požadavek musí být ve formátu JSON.');
-        const trade = validateTrade(req.body, symbol => catalog.has(symbol));
+        const trade = validateTrade(req.body, symbol => catalog.get(symbol)?.portfolioEligible === true);
         const result = await portfolioOperation(() => portfolio.add(trade));
         res.status(result.created ? 201 : 200).json(result.trade);
     });

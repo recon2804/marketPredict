@@ -38,3 +38,5 @@ td, th { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
 td { font-size: .9rem; }
 th { font-size: .78rem; color: var(--muted); }
 #portfolio .muted + h3 { margin-top: 20px; }
+
+#gold a { color: var(--accent); display: inline-block; margin-top: .65rem; }
