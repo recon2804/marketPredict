@@ -7,3 +7,6 @@ node_modules/
 
 # Exceptions for example files
 !.env.example
+backend/storage/
+.npm-cache/
+.test-tools/

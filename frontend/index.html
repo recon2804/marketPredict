@@ -1,83 +1,107 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="cs">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
-    <title>MarketPredict | DK Digital</title>
-
-    <link rel="stylesheet" href="css/style.css">
-    <link rel="stylesheet" href="css/components.css">
-
-    <script type="module" src="js/app.js"></script>
-    <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MarketPredict | DK Digital</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <script defer src="/vendor/chart.js"></script>
+  <script type="module" src="/js/app.js"></script>
 </head>
 <body>
-
-    <div class="app">
-        <!-- sidebar navigation -->
-        <aside class="sidebar">
-            <h2 class="sidebar__logo">MarketPredict</h2>
-
-            <nav class="sidebar__nav" aria-label="Hlavní navigace">
-                <a href="#dashboard" class="sidebar__link is-active">Dashboard</a>
-                <a href="#stocks" class="sidebar__link">Stocks</a>
-                <a href="#etf" class="sidebar__link">ETF</a>
-                <a href="#predictions_portfolio" class="sidebar__link">Predictions a Portfolio</a>
-            </nav>
-        </aside>
-
-        <main class="main" id="dashboard">
-            <header class="topbar">
-                <h1>Market Overview</h1>
-                <p>Stock & ETF Analytics <span>v0.1.0</span></p>
-            </header>
-
-            <section class="market">
-                <h2>Market Dashboard</h2>
-
-                <!-- Search input  -->
-                <div class="market-search">
-                    <label for="market-search-input">Vyhledávání instrumentů</label>
-                    <input type="search" id="market-search-input" placeholder="Hledat akcii nebo ETF..." autocomplete="off">
-                </div>
-
-                <!-- Filters  -->
-                <div class="market-filters">
-                    <button class="market-filter is-active" data-filter="all">Vše</button>
-                    <button class="market-filter" data-filter="stock">Akcie</button>
-                    <button class="market-filter" data-filter="etf">ETF</button>
-                </div>
-                
-                <!-- Counter for results -->
-                 <div class="market-summary">
-                    <p>Zobrazeno: <span id="market-count"> 0 </span> instrumentů</p>
-                </div>
-
-                <div id="market-content"></div>
-            </section>
-
-            <section class="chart-section">
-                <div class="chart-section__header">
-                    <h2 id="chart-title">Apple Inc. (AAPL) – Price History</h2>
-                    <div class="chart-periods">
-                        <button class="chart-period is-active" data-period="1M">1M</button>
-                        <button class="chart-period" data-period="3M">3M</button>
-                        <button class="chart-period" data-period="6M">6M</button>
-                        <button class="chart-period" data-period="1Y">1Y</button>
-                        <button class="chart-period" data-period="ALL">ALL</button>
-                    </div>
-                    <p>Historical market data</p>
-                </div>
-
-    <div id="price-chart"></div>
-    <p id="chart-status" role="status" aria-live="polite" hidden></p>
-</section>
-
-        </main>
-
-    </div>
-
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="#dashboard"><span aria-hidden="true">↗</span> MarketPredict</a>
+      <nav class="sidebar__nav" aria-label="Hlavní navigace">
+        <a href="#dashboard">Dashboard</a>
+        <a href="#stocks">Akcie</a>
+        <a href="#etf">ETF</a>
+        <a href="#predictions">Predikce</a>
+        <a href="#portfolio">Portfolio</a>
+      </nav>
+      <p class="sidebar__foot">Osobní analytika <span>v1.0</span></p>
+    </aside>
+    <main>
+      <header class="topbar">
+        <p class="eyebrow">MARKETPREDICT / PŘEHLED</p>
+        <h1>Tržní přehled</h1>
+        <p>Závěrečné denní ceny v USD, technická analýza a vlastní portfolio.</p>
+      </header>
+      <section id="dashboard" class="panel" aria-labelledby="market-title">
+        <div class="section-head">
+          <div><h2 id="market-title">Katalog instrumentů</h2><p id="market-count" class="muted"></p></div>
+          <button type="button" id="retry" class="quiet">Obnovit data</button>
+        </div>
+        <div class="controls">
+          <label for="market-search-input">Hledat <input type="search" id="market-search-input" placeholder="Název nebo ticker" autocomplete="off"></label>
+          <div class="segments" aria-label="Typ instrumentu">
+            <button type="button" data-filter="all">Vše</button>
+            <button type="button" data-filter="stock">Akcie</button>
+            <button type="button" data-filter="etf">ETF</button>
+          </div>
+        </div>
+        <p id="market-status" role="status" hidden></p>
+        <div id="market-content" class="cards"></div>
+      </section>
+      <section class="panel" aria-labelledby="chart-title">
+        <div class="section-head">
+          <div><p class="eyebrow">DENNÍ HISTORIE</p><h2 id="chart-title">Vývoj ceny</h2></div>
+          <div class="segments" aria-label="Období grafu">
+            <button type="button" data-period="1M">1M</button><button type="button" data-period="3M">3M</button>
+            <button type="button" data-period="6M">6M</button><button type="button" data-period="1Y">1R</button>
+            <button type="button" data-period="ALL">Vše</button>
+          </div>
+        </div>
+        <p id="chart-status" role="status" class="status"></p>
+        <div id="price-chart" aria-label="Graf denních cen v USD"></div>
+        <dl class="metrics" id="indicators" aria-label="Technické indikátory"></dl>
+        <p class="muted">SMA: klouzavý průměr závěrečných cen za 20 nebo 50 seancí. RSI: relativní síla za 14 seancí. Ceny nejsou upravené o dividendy ani splity.</p>
+      </section>
+      <section id="predictions" class="panel" aria-labelledby="prediction-title">
+        <p class="eyebrow">EXPERIMENT</p><h2 id="prediction-title">Predikce směru</h2>
+        <p>Pravidlo porovnává poslední závěrečnou cenu se SMA20. Historický test postupuje den po dni a srovnává výsledek s prostou většinou dříve pozorovaných směrů.</p>
+        <p id="prediction-status" role="status" class="status"></p>
+        <dl id="prediction-metrics" class="metrics"></dl>
+        <p class="muted">Výsledek ukazuje pouze historickou úspěšnost směru. Nejde o odhad výnosu ani obchodní doporučení.</p>
+      </section>
+      <section id="portfolio" class="panel" aria-labelledby="portfolio-title">
+        <p class="eyebrow">OSOBNÍ EVIDENCE V USD</p><h2 id="portfolio-title">Portfolio</h2>
+        <p>Zapisuj již provedené nákupy a prodeje. Aplikace neposílá žádné obchodní příkazy.</p>
+        <form id="trade-form">
+          <fieldset id="trade-fields" disabled>
+            <legend>Nová transakce</legend>
+            <div class="trade-grid">
+              <label>Instrument <select name="symbol" required></select></label>
+              <label>Typ <select name="side"><option value="buy">Nákup</option><option value="sell">Prodej</option></select></label>
+              <label>Datum <input name="date" type="date" required></label>
+              <label>Počet kusů <input name="quantity" inputmode="decimal" type="number" step="0.000001" min="0.000001" required></label>
+              <label>Cena za kus (USD) <input name="price" inputmode="decimal" type="number" step="0.000001" min="0.000001" required></label>
+              <label>Poplatek (USD) <input name="fee" inputmode="decimal" type="number" step="0.000001" min="0" value="0" required></label>
+            </div>
+            <button type="submit" class="primary">Zapsat transakci</button>
+          </fieldset>
+        </form>
+        <p id="portfolio-status" class="status" role="status"></p>
+        <h3>Pozice a výsledky</h3>
+        <dl id="portfolio-metrics" class="metrics"></dl>
+        <div class="table-wrap">
+          <table><caption class="sr-only">Přehled pozic a výsledků</caption>
+            <thead><tr><th>Ticker</th><th>Kusy</th><th>Průměrná cena</th><th>Hodnota</th><th>Nerealizováno</th><th>Realizováno</th></tr></thead>
+            <tbody id="positions"></tbody>
+          </table>
+        </div>
+        <p class="muted">Vážená průměrná pořizovací cena včetně poplatků. Výsledky nezohledňují dividendy, daně, měnové převody ani splity. Ke stejné seanci se obchody řadí podle pořadí zadání.</p>
+        <h3>Historie transakcí</h3>
+        <div class="table-wrap">
+          <table><caption class="sr-only">Historie zaznamenaných transakcí</caption>
+            <thead><tr><th>Datum</th><th>Ticker</th><th>Typ</th><th>Kusy</th><th>Cena za kus</th><th>Poplatek</th></tr></thead>
+            <tbody id="trades"></tbody>
+          </table>
+        </div>
+      </section>
+      <footer>MarketPredict · DK Digital · <a href="https://www.tradingview.com/">Grafy: TradingView</a></footer>
+    </main>
+  </div>
 </body>
 </html>

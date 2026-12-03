@@ -1,40 +1,8 @@
-const API_BASE_URL = "http://localhost:3000";
-
-export function fetchMarkets() {
-    return apiGet("/api/markets");
-}
-
-export function fetchMarketBySymbol(symbol) {
-    return apiGet(`/api/markets/${encodeURIComponent(symbol)}`);
-}
-
-async function apiGet(endpoint, signal = undefined) {
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-        signal
-    });
-
+export async function api(endpoint, options = {}) {
+    const response = await fetch('/api' + endpoint, options);
     if (!response.ok) {
-        throw new Error(`HTTP chyba: ${response.status}`);
+        const problem = await response.json().catch(() => null);
+        throw new Error(problem?.error || `Požadavek se nezdařil (HTTP ${response.status}).`);
     }
-
-    return await response.json();
+    return response.json();
 }
-
-export function fetchMarketHistory(symbol, signal) {
-    return apiGet(`/api/markets/${encodeURIComponent(symbol)}/history`, signal);
-}
-
-// Testovací funkce pro ověření, že fetchMarketHistory funguje správně
-async function testMarketHistory() {
-    try {
-        const history = await fetchMarketHistory("AAPL");
-
-        console.log("Historie AAPL:", history);
-        console.log("Počet záznamů:", history.length);
-
-    } catch (error) {
-        console.error("Chyba při načítání historie:", error);
-    }
-}
-
-testMarketHistory();

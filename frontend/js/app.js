@@ -1,342 +1,299 @@
-import { fetchMarkets, fetchMarketBySymbol, fetchMarketHistory } from "./api.js";
+import {api} from './api.js';
+import {monthStart} from './periods.mjs';
 
-//DOM id for card
-const marketContent = document.querySelector("#market-content");
+const $ = selector => document.querySelector(selector);
+const $$ = selector => [...document.querySelectorAll(selector)];
+const currency = new Intl.NumberFormat('cs-CZ', {style: 'currency', currency: 'USD'});
+const numeric = new Intl.NumberFormat('cs-CZ', {maximumFractionDigits: 6});
+const percent = new Intl.NumberFormat('cs-CZ', {style: 'percent', maximumFractionDigits: 1});
+const formatMoney = n => Number.isFinite(n) ? currency.format(n) : '—';
+const localDate = () => {
+    const d = new Date();
+    return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-');
+};
 
-//Currency and data type formater
-    const currencyFormatter = new Intl.NumberFormat("cs-CZ", 
-        {style: "currency", currency: "USD"});
+let catalog = [], selected = 'AAPL', filter = 'all', period = '1M', history, weekly, weeklyState, portfolio, activeHistory;
+let quoteGeneration = 0, pendingSubmission = null, submitting = false;
+const quotes = new Map(), quoteErrors = new Map();
 
-    const percentFormatter = new Intl.NumberFormat("cs-CZ", 
-        {style: "decimal", minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero"})
-
-let selectedSymbol = "AAPL"
-let marketData = [];
-
-//Card rendering
- function renderMarketCards(data) {
-    marketContent.innerHTML = "";
-
-    const marketCount = document.querySelector("#market-count");
-    marketCount.textContent = data.length;
-
-    if (data.length === 0) {
-        const resultMessage = `
-            <div class="market-empty">
-                <h3>Žádné výsledky</h3>
-                <p>Zkus jiný název nebo ticker.</p>
-            </div>
-        `;
-
-        marketContent.insertAdjacentHTML("beforeend", resultMessage);
+function textEl(tag, content, className) {
+    const element = document.createElement(tag);
+    element.textContent = content;
+    if (className) element.className = className;
+    return element;
+}
+function metrics(el, pairs) {
+    el.replaceChildren(...pairs.map(([label, value]) => {
+        const item = document.createElement('div');
+        item.append(textEl('dt', label), textEl('dd', value));
+        return item;
+    }));
+}
+function table(el, rows, empty) {
+    if (!rows.length) {
+        const tr = document.createElement('tr'), cell = textEl('td', empty, 'muted');
+        cell.colSpan = 6;
+        tr.append(cell);
+        el.replaceChildren(tr);
         return;
     }
-
-    data.forEach( (oneStock)=> {
-        const changeClass = oneStock.change >= 0 ? "market-card__change--positive" : "market-card__change--negative";
-        const selectedClass = oneStock.symbol === selectedSymbol ? "is-selected": "";
-        
-        const card = 
-        `<article class="market-card ${selectedClass}" data-symbol="${oneStock.symbol}">
-                <h3>${oneStock.symbol}</h3>
-                <p>${oneStock.name}</p>
-                <p>${oneStock.type}</p>
-                <p>${currencyFormatter.format(oneStock.price)}</p>
-                <p class=${changeClass}>${percentFormatter.format(oneStock.change)} <span>%</span></p>
-        </article>`;  
-            
-            marketContent.insertAdjacentHTML("beforeend", card);
-    });
+    el.replaceChildren(...rows.map(fields => {
+        const tr = document.createElement('tr');
+        for (const cell of fields) tr.append(textEl('td', cell));
+        return tr;
+    }));
 }
 
-//Filter buttons
-const filterButtons = document.querySelectorAll(".market-filter");
-
-filterButtons.forEach((oneButton) => {
-    oneButton.addEventListener("click", () => {
-        filterButtons.forEach((button) => {
-            button.classList.remove("is-active");
-        });
-
-        oneButton.classList.add("is-active");
-
-        updateMarketView();
-    });
-});
-
-//Searching function
-const searchInput = document.querySelector("#market-search-input");
-
-searchInput.addEventListener("input", () => {
-    updateMarketView()
-});
-
-//Merging search + filter
-function updateMarketView() {
-
-    //active filter
-    const activeFilter = document.querySelector(".market-filter.is-active");
-    const selectedFilter = activeFilter.dataset.filter;
-
-    //searching prompt
-    const searchingPrompt = searchInput.value;
-    const cleanedSearchingPrompt = searchingPrompt.trim().toLowerCase();
-
-   //Filtering by both conditions and rerendering cards
-    const filteredItems = marketData.filter((oneStock) => {
-        const matchesType = selectedFilter === "all" || oneStock.type === selectedFilter;
-        const matchesSearch = oneStock.symbol.toLowerCase().includes(cleanedSearchingPrompt)|| oneStock.name.toLowerCase().includes(cleanedSearchingPrompt);
-            return matchesType && matchesSearch;
-    });
-
-    renderMarketCards(filteredItems);
+function applyFilter(next, syncHash = true) {
+    filter = next;
+    if (syncHash) window.location.hash = {all: '#dashboard', stock: '#stocks', etf: '#etf'}[filter];
+    $$('[data-filter]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.filter === filter)));
+    renderCatalog();
 }
-
-updateMarketView();
-
-//Graph rendering
-const chartContainer = document.querySelector("#price-chart");
-
-const chart = LightweightCharts.createChart(chartContainer, {
-    width: chartContainer.clientWidth,
-    height: 400,
-
-    layout: {
-        background: {
-            color: "#0f172a"
-        },
-        textColor: "#94a3b8"
-    },
-
-    grid: {
-        vertLines: {
-            color: "#1e293b"
-        },
-        horzLines: {
-            color: "#1e293b"
+function renderCatalog() {
+    const query = $('#market-search-input').value.trim().toLowerCase();
+    const listed = catalog.filter(x => (filter === 'all' || x.type === filter) && (x.name.toLowerCase().includes(query) || x.symbol.toLowerCase().includes(query)));
+    $('#market-count').textContent = `${listed.length} instrumentů`;
+    const content = $('#market-content');
+    const focused = document.activeElement?.dataset.symbol;
+    content.replaceChildren(...listed.map(item => {
+        const button = textEl('button', '', 'market-card');
+        button.type = 'button';
+        button.dataset.symbol = item.symbol;
+        button.setAttribute('aria-pressed', String(item.symbol === selected));
+        const quote = quotes.get(item.symbol);
+        const change = quote ? percent.format(quote.changePercent / 100) : '';
+        const status = quote ? `${quote.day} · ${change}${quote.stale ? ' · uložená cena' : ''}` :
+            quoteErrors.has(item.symbol) ? 'Cena není dostupná' : 'Načítám cenu…';
+        button.append(textEl('strong', item.symbol), textEl('span', item.name, 'muted'),
+            textEl('b', formatMoney(quote?.price)), textEl('small', status, 'muted'));
+        return button;
+    }));
+    if (!listed.length) content.append(textEl('p', 'Žádné výsledky.', 'muted'));
+    if (focused) [...content.querySelectorAll('button')].find(x => x.dataset.symbol === focused)?.focus({preventScroll: true});
+    const message = $('#market-status');
+    message.textContent = !quotes.size && quoteErrors.size ? quoteErrors.values().next().value :
+        quoteErrors.size ? 'Některé ceny nejsou dostupné. Zobrazené ceny mají datum seance.' : '';
+    message.hidden = !message.textContent;
+}
+async function loadQuotes() {
+    const generation = ++quoteGeneration;
+    quoteErrors.clear();
+    renderCatalog();
+    await Promise.all(catalog.map(async item => {
+        try {
+            const quote = await api(`/markets/${item.symbol}/quote`);
+            if (generation === quoteGeneration) quotes.set(item.symbol, quote);
+        } catch (e) {
+            if (generation !== quoteGeneration) return;
+            if (quotes.has(item.symbol)) quotes.set(item.symbol, {...quotes.get(item.symbol), stale: true});
+            quoteErrors.set(item.symbol, e.message);
         }
-    }
+        if (generation === quoteGeneration) { renderCatalog(); renderPortfolio(); }
+    }));
+}
+
+const colors = {price: '#38bdf8', fast: '#fbbf24', slow: '#a78bfa'};
+const chartHost = $('#price-chart');
+const chart = window.LightweightCharts?.createChart(chartHost, {
+    autoSize: true, height: 330,
+    layout: {background: {color: '#0f172a'}, textColor: '#a7b7d0', attributionLogo: true},
+    grid: {vertLines: {color: '#1e293b'}, horzLines: {color: '#1e293b'}},
+    rightPriceScale: {borderColor: '#334155'}, timeScale: {borderColor: '#334155'}
 });
-
-const lineSeries = chart.addLineSeries({
-    color: "#38bdf8",
-    lineWidth: 2
-});
-
-const observer = new ResizeObserver(() => {
-    chart.applyOptions({
-        width: chartContainer.clientWidth
-    });
-});
-
-observer.observe(chartContainer);
-
-//Unique graph for selected instruments
-
-marketContent.addEventListener("click", (event) => {
-
-    // 1. Najdeme kliknutou kartu
-    const selectedCard = event.target.closest(".market-card");
-
-    if (!selectedCard) {
+const series = chart && Object.values(colors).map(color => chart.addLineSeries({color, lineWidth: 2, priceLineVisible: false}));
+function needsWeekly() {
+    if (!history || history.outputsize !== 'compact') return false;
+    const min = monthStart(history.last, period);
+    return period === 'ALL' || history.points.length >= 100 && min && history.first > min;
+}
+function draw() {
+    $$('[data-period]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.period === period)));
+    if (!history) {
+        series?.forEach(s => s.setData([]));
+        chartHost.hidden = true;
+        metrics($('#indicators'), []);
+        metrics($('#prediction-metrics'), []);
         return;
     }
-
-    const clickedSymbol = selectedCard.dataset.symbol;
-    selectedSymbol = clickedSymbol;
-
-    document.querySelectorAll(".market-card").forEach((card) => {
-        card.classList.remove("is-selected");
-    });
-
-    selectedCard.classList.add("is-selected");
-    
-    loadMarketHistory(selectedSymbol);
-
-    const selectedStock = marketData.find((oneStock) => {
-        return oneStock.symbol === selectedSymbol;
-    });
-
-    const chartTitle = document.querySelector("#chart-title");
-
-    if (selectedStock && chartTitle) {
-        chartTitle.textContent =`${selectedStock.name} (${selectedStock.symbol}) – Price History`;
-    }
-});
-
-//Event listener for chart period buttons
-const chartPeriodButtons = document.querySelectorAll(".chart-period");
-
-chartPeriodButtons.forEach((button) => {
-    button.addEventListener("click", () => {
-        document.querySelectorAll(".chart-period").forEach((btn) => {
-            btn.classList.remove("is-active");
-        });
-
-        button.classList.add("is-active");
-
-        activePeriod = button.dataset.period;
-        updateChartPeriod(activePeriod);
-    });
-});
-
-//Function to get start date based on selected period
-
-function getStartDate(period) {
-    const periodMonths = {
-        "1M": 1,
-        "3M": 3,
-        "6M": 6,
-        "1Y": 12
-    };
-
-    const months = periodMonths[period];
-
-    if (months === undefined) {
-        return null;
-    }
-
-    const today = new Date();
-    const startDate = new Date(today);
-    const originalDay = startDate.getUTCDate();
-
-    startDate.setUTCDate(1);
-    startDate.setUTCMonth(startDate.getUTCMonth() - months);
-
-    const targetMonth = startDate.getUTCMonth();
-    startDate.setUTCDate(originalDay);
-
-    if (startDate.getUTCMonth() !== targetMonth) {
-        startDate.setUTCDate(0);
-    }
-
-    startDate.setUTCHours(0, 0, 0, 0);
-    return startDate;
+    chartHost.hidden = !chart;
+    const min = monthStart(history.last, period);
+    const visible = points => min ? points.filter(p => p.time >= min) : points;
+    const needsLong = needsWeekly();
+    const chartData = needsLong && weekly ? weekly : history;
+    const isWeekly = chartData === weekly;
+    const dates = visible(chartData.points);
+    const {sma20, sma50, rsi, experiment} = history.analytics;
+    [dates, isWeekly ? [] : visible(sma20), isWeekly ? [] : visible(sma50)].forEach((list, i) => series?.[i].setData(list));
+    if (chart && dates.length) chart.timeScale().fitContent();
+    const start = dates[0]?.time ?? history.first;
+    $('#chart-status').textContent = [
+        `${start} až ${chartData.last} · ${dates.length} ${isWeekly ? 'týdenních hodnot' : 'denních hodnot'} · ${chartData.source}`,
+        isWeekly ? 'Pro delší období graf používá týdenní závěry. Indikátory níže vycházejí z denních cen.' : '',
+        needsLong && !weekly ? (weeklyState === 'error'
+            ? 'Delší historii se nepodařilo načíst. Graf zobrazuje jen dostupné denní ceny.'
+            : 'Načítám delší týdenní historii…') : '',
+        chartData.stale ? 'Zobrazuji uložená data, obnovení se nezdařilo.' : '',
+        chart ? '' : 'Graf se nepodařilo spustit.'
+    ].filter(Boolean).join(' ');
+    const last = list => list.at(-1)?.value;
+    metrics($('#indicators'), [
+        ['Poslední závěr', formatMoney(last(history.points))],
+        ['SMA 20', formatMoney(last(sma20))], ['SMA 50', formatMoney(last(sma50))],
+        ['RSI 14', rsi.length ? last(rsi).toFixed(1) : '—']
+    ]);
+    $('#prediction-status').textContent = experiment
+        ? `${selected} · ${experiment.observations} vyhodnocených seancí (${experiment.first} až ${experiment.last})`
+        : 'Historie je pro srovnání příliš krátká.';
+    metrics($('#prediction-metrics'), experiment ? [
+        ['Výstup pravidla pro příští seanci', experiment.nextDirection === 'up' ? 'Růst' : 'Bez růstu'],
+        ['Historická úspěšnost pravidla', percent.format(experiment.directionAccuracy)],
+        ['Referenční úspěšnost', percent.format(experiment.baselineAccuracy)]
+    ] : []);
 }
-
-//Function to filter history by date
-function filterHistoryByDate(history, startDate) {
-    return history.filter((oneRecord) => {
-        const recordDate = new Date(oneRecord.time);
-        return recordDate >= startDate;
-    });
-}
-
-//Function to update chart period based on selected button
-function updateChartPeriod(period) {
-    const selectedHistory = currentMarketHistory;
-
-    if (!selectedHistory || selectedHistory.length === 0) {
-        return;
-    }
-
-    let filteredHistory;
-
-    if (period === "ALL") {
-        filteredHistory = selectedHistory;
-    } else {
-        const startDate = getStartDate(period);
-        filteredHistory = filterHistoryByDate(selectedHistory, startDate);
-    }
-
-    lineSeries.setData(filteredHistory);
-    chart.timeScale().fitContent();
-}
-
-//Frontend pro načtení dat Loading, Success, Error
-function showMarketMessage(message, showRetry = false) {
-    const retryButton = showRetry
-    ? `<button id="retry-markets">Zkusit znovu</button>`
-    : "";
-
-    marketContent.innerHTML = `
-        <div class="market-empty">
-            <p>${message}</p>
-            ${retryButton}
-        </div>
-    `;
-}
-
-marketContent.addEventListener("click", (event)=>{
-        if(event.target.closest("#retry-markets")){
-            loadMarkets()
-        }
-    })
-
-//Načítání backendu
-async function loadMarkets() {
+async function loadWeeklyIfNeeded() {
+    if (!needsWeekly() || weeklyState) return;
+    const controller = activeHistory;
+    weeklyState = 'loading';
     try {
-        showMarketMessage("Načítám instrumenty...");
-        const data = await fetchMarkets();
-
-        marketData = data;
-       
-       updateMarketView()
-
-    } catch (error) {
-         marketData = [];
-        showMarketMessage("Nepodařilo se načíst data. Zkontroluj připojení k serveru.", true); 
-        console.error("Nepodařilo se načíst instrumenty:", error);
+        const data = await api(`/markets/${selected}/history?frequency=weekly`, {signal: controller.signal});
+        if (controller !== activeHistory) return;
+        weekly = data;
+        weeklyState = 'done';
+    } catch (e) {
+        if (controller !== activeHistory || e.name === 'AbortError') return;
+        weeklyState = 'error';
     }
+    draw();
 }
-
-loadMarkets();
-
-let currentMarketHistory = [];
-
-let activePeriod = document.querySelector(".chart-period.is-active")?.dataset.period || "ALL";
-
-// Načítání historie grafu pro vybraný instrument
-const chartStatus = document.querySelector("#chart-status");
-
-function showChartStatus(message) {
-    chartStatus.textContent = message;
-    chartStatus.hidden = !message;
-}
-
- let historyController = null;
-
-// Načítání historie grafu pro vybraný instrument
-async function loadMarketHistory(symbol) {
-    showChartStatus("Načítám historická data...");
-    currentMarketHistory = [];
-    lineSeries.setData([]);
-
-    if (historyController != null) {
-        historyController.abort()
-    }
-
-    historyController = new AbortController()
-    const controller = historyController;
-
+async function loadHistory() {
+    activeHistory?.abort();
+    const controller = new AbortController();
+    activeHistory = controller;
+    const symbol = selected;
+    history = null;
+    weekly = weeklyState = null;
+    const item = catalog.find(x => x.symbol === symbol);
+    $('#chart-title').textContent = item ? `${item.symbol} · ${item.name}` : symbol;
+    $('#chart-status').textContent = 'Načítám historická data…';
+    $('#prediction-status').textContent = 'Čekám na historická data…';
+    draw();
     try {
-        const history = await fetchMarketHistory(symbol, controller.signal);
-
-        if (symbol !== selectedSymbol || controller !== historyController) {
-            return;
-        }
-
-        if (history.length === 0) {
-            showChartStatus("Pro tento instrument nejsou dostupná historická data.");
-            return;
-        }
-
-        currentMarketHistory = history;
-        updateChartPeriod(activePeriod);
-        showChartStatus("");
-
-        } catch (error) {
-            if (error.name === "AbortError") {
-            return;
-        }
-
-        if (symbol !== selectedSymbol || controller !== historyController) {
-            return;
-        }
-
-        showChartStatus("Historická data se nepodařilo načíst.");
-        console.error("Chyba při načítání historie:", error);
+        const data = await api(`/markets/${symbol}/history`, {signal: controller.signal});
+        if (activeHistory !== controller) return;
+        history = data;
+        draw();
+        void loadWeeklyIfNeeded();
+    } catch (e) {
+        if (activeHistory !== controller || e.name === 'AbortError') return;
+        $('#chart-status').textContent = e.message;
+        $('#prediction-status').textContent = 'Bez historických dat nelze vyhodnotit predikci.';
     }
 }
 
-loadMarketHistory(selectedSymbol);
+function renderPortfolio() {
+    const vm = portfolio?.positions.map(p => {
+        const quote = quotes.get(p.symbol);
+        const priced = quote && p.quantity > 0;
+        return {...p, quote, value: priced ? quote.price * p.quantity : null};
+    }) ?? [];
+    const open = vm.filter(p => p.quantity > 0);
+    const marked = open.filter(p => p.value !== null);
+    const sum = (rows, key) => rows.reduce((acc, p) => acc + p[key], 0);
+    const total = sum(marked, 'value');
+    const prefix = marked.length === open.length ? '' : 'Oceněná část · ';
+    metrics($('#portfolio-metrics'), portfolio ? [
+        ['Otevřené pozice', open.length],
+        [prefix + 'tržní hodnota', !open.length || marked.length ? formatMoney(total) : '—'],
+        [prefix + 'nerealizovaný výsledek', !open.length || marked.length ? formatMoney(total - sum(marked, 'openCost')) : '—'],
+        ['Realizovaný výsledek', formatMoney(sum(vm, 'realized'))]
+    ] : []);
+    table($('#positions'), vm.map(p => [
+        p.symbol, numeric.format(p.quantity), formatMoney(p.averageCost),
+        p.value === null ? '—' : `${formatMoney(p.value)} · ${p.quote.day}${p.quote.stale ? ' (uložená)' : ''}`,
+        formatMoney(p.value === null ? null : p.value - p.openCost), formatMoney(p.realized)
+    ]), portfolio ? 'Zatím žádné pozice.' : 'Pozice nejsou dostupné.');
+    table($('#trades'), portfolio?.trades.map(t => [t.date, t.symbol, t.side === 'buy' ? 'Nákup' : 'Prodej',
+        numeric.format(t.quantity), formatMoney(t.price), formatMoney(t.fee)]) ?? [], portfolio ? 'Zatím žádné transakce.' : 'Transakce nejsou dostupné.');
+}
+async function loadPortfolio(successMessage = '') {
+    try {
+        portfolio = await api('/portfolio');
+        $('#portfolio-status').textContent = successMessage;
+    } catch (e) {
+        portfolio = null;
+        $('#portfolio-status').textContent = (successMessage ? successMessage + ' ' : '') + e.message;
+    }
+    $('#trade-fields').disabled = !portfolio || !catalog.length || submitting;
+    renderPortfolio();
+}
+async function loadCatalog() {
+    try {
+        catalog = await api('/markets');
+    } catch (e) {
+        $('#market-status').textContent = e.message;
+        $('#market-status').hidden = false;
+        return;
+    }
+    const select = $('#trade-form [name="symbol"]');
+    select.replaceChildren(...catalog.map(item => new Option(`${item.symbol} · ${item.name}`, item.symbol)));
+    $('#trade-fields').disabled = !portfolio || submitting;
+    renderCatalog();
+}
+function route() {
+    const hash = window.location.hash || '#dashboard';
+    $$('nav a').forEach(a => {
+        if (a.hash === hash) a.setAttribute('aria-current', 'location');
+        else a.removeAttribute('aria-current');
+    });
+    if (['#dashboard', '#stocks', '#etf'].includes(hash)) {
+        applyFilter({'#dashboard': 'all', '#stocks': 'stock', '#etf': 'etf'}[hash], false);
+        if (hash !== '#dashboard') $('#dashboard').scrollIntoView();
+    }
+}
+async function refresh() {
+    if (!catalog.length) await loadCatalog();
+    if (catalog.length) { void loadHistory(); void loadQuotes(); }
+    void loadPortfolio();
+}
+
+$('#market-search-input').addEventListener('input', renderCatalog);
+$$('[data-filter]').forEach(button => button.addEventListener('click', () => applyFilter(button.dataset.filter)));
+$$('[data-period]').forEach(button => button.addEventListener('click', () => { period = button.dataset.period; draw(); void loadWeeklyIfNeeded(); }));
+$('#market-content').addEventListener('click', event => {
+    const target = event.target.closest('[data-symbol]');
+    if (!target) return;
+    selected = target.dataset.symbol;
+    renderCatalog();
+    void loadHistory();
+});
+$('#retry').addEventListener('click', refresh);
+window.addEventListener('hashchange', route);
+const form = $('#trade-form');
+form.elements.date.value = form.elements.date.max = localDate();
+form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submitting) return;
+    const data = Object.fromEntries(new FormData(form));
+    const signature = JSON.stringify(data);
+    if (pendingSubmission?.signature !== signature) pendingSubmission = {signature, id: crypto.randomUUID()};
+    submitting = true;
+    $('#trade-fields').disabled = true;
+    $('#portfolio-status').textContent = 'Ukládám transakci…';
+    try {
+        await api('/portfolio/trades', {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...data, id: pendingSubmission.id})
+        });
+        pendingSubmission = null;
+        form.reset();
+        form.elements.date.value = localDate();
+        await loadPortfolio('Transakce byla zapsána.');
+    } catch (e) {
+        $('#portfolio-status').textContent = e.message;
+    } finally {
+        submitting = false;
+        $('#trade-fields').disabled = !portfolio;
+    }
+});
+route();
+void refresh();
