@@ -18,10 +18,10 @@
         <a href="#stocks">Akcie</a>
         <a href="#etf">ETF</a>
         <a href="#gold">Zlato</a>
-        <a href="#predictions">Predikce</a>
+        <a href="#predictions">AI predikce</a>
         <a href="#portfolio">Portfolio</a>
       </nav>
-      <p class="sidebar__foot">Osobní analytika <span>v1.2</span></p>
+      <p class="sidebar__foot">Osobní analytika <span>v1.3 Beta</span></p>
     </aside>
     <main>
       <header class="topbar">
@@ -69,11 +69,20 @@
         <a href="https://ibisingold.com/informace/vykup?currency=CZK&amp;weight=10" target="_blank" rel="noopener noreferrer">Výkupní ceník a podmínky IBIS InGold</a>
       </section>
       <section id="predictions" class="panel" aria-labelledby="prediction-title">
-        <p class="eyebrow">EXPERIMENT</p><h2 id="prediction-title">Predikce směru</h2>
-        <p>Pravidlo porovnává poslední závěrečnou cenu se SMA20. Historický test postupuje den po dni a srovnává výsledek s prostou většinou dříve pozorovaných směrů.</p>
+        <p class="eyebrow">EXPERIMENTÁLNÍ MODEL / BETA</p>
+        <h2 id="prediction-title">AI predikce vývoje</h2>
+        <p>Model odhaduje pro vybraný instrument pravděpodobnost, že zavře výš než při poslední známé seanci.</p>
         <p id="prediction-status" role="status" class="status"></p>
-        <dl id="prediction-metrics" class="metrics"></dl>
-        <p class="muted">Výsledek ukazuje pouze historickou úspěšnost směru. Nejde o odhad výnosu ani obchodní doporučení.</p>
+        <div id="beta-results" class="beta-grid"></div>
+        <p class="muted">Jde o zkušební signál, ne osobní investiční doporučení. Model nezná tvoje portfolio, zprávy ani poplatky a neposílá obchody. Na základě signálu samotného nenakupuj ani neprodávej.</p>
+        <details class="prediction-details">
+          <summary>Jak beta funguje a s čím ji srovnáváme</summary>
+          <p>Lokální logistická regrese používá denní změny ceny, vzdálenost od 20denního průměru a volatilitu. V historickém testu model vždy vidí jen ceny dostupné v době odhadu. Proti němu stojí jednoduchý odhad podle dřívější četnosti růstu.</p>
+          <p>Nižší Brierova chyba znamená přesnější odhad pravděpodobnosti. Historická trefnost směru není výnosem obchodní strategie.</p>
+          <h3>Původní experiment SMA20</h3>
+          <p id="legacy-prediction-status" class="muted"></p>
+          <dl id="prediction-metrics" class="metrics"></dl>
+        </details>
       </section>
       <section id="portfolio" class="panel" aria-labelledby="portfolio-title">
         <p class="eyebrow">OSOBNÍ EVIDENCE V USD</p><h2 id="portfolio-title">Portfolio</h2>

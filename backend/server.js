@@ -3,6 +3,7 @@ const express = require('express');
 const {instruments, catalog} = require('./data/instruments');
 const {createMarketService, MarketError} = require('./services/marketServices');
 const {analyze} = require('./services/analytics');
+const {betaForecast} = require('./services/betaForecast');
 const {createSpecialMarkets} = require('./services/specialMarkets');
 const {portfolioConnection, validateTrade} = require('./services/portfolio');
 const {homeNetworkSettings, networkScope, LOOPBACK} = require('./services/homeNetwork');
@@ -28,7 +29,7 @@ function createApp({market = createMarketService(), special = createSpecialMarke
         if (!item) throw new MarketError(404, 'Instrument není v katalogu.');
         return item;
     }
-    app.get('/api/health', (req, res) => res.json({status: 'ok', application: 'MarketPredict', version: '1.2'}));
+    app.get('/api/health', (req, res) => res.json({status: 'ok', application: 'MarketPredict', version: '1.3-beta'}));
     app.get('/api/markets', (req, res) => res.json(instruments));
     app.get('/api/markets/:symbol', (req, res) => res.json(instrument(req.params.symbol)));
     app.get('/api/markets/:symbol/quote', async (req, res) => {
@@ -41,7 +42,8 @@ function createApp({market = createMarketService(), special = createSpecialMarke
         if (!['daily', 'weekly'].includes(frequency)) throw new MarketError(400, 'Neplatná frekvence historie.');
         const item = instrument(req.params.symbol);
         const history = item.symbol === 'VWCE' ? await special.history(frequency) : await market.history(item.symbol, frequency);
-        res.json({...history, currency: item.currency, analytics: frequency === 'daily' ? analyze(history.points) : null});
+        res.json({...history, currency: item.currency, analytics: frequency === 'daily' ? analyze(history.points) : null,
+            beta: frequency === 'daily' ? betaForecast(history) : null});
     });
     app.get('/api/gold/lady-fortuna-10g', async (req, res) => res.json(await special.gold()));
     app.use('/api/portfolio', (req, res, next) => {

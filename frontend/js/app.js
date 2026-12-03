@@ -110,6 +110,45 @@ function needsWeekly() {
     const min = monthStart(history.last, period);
     return period === 'ALL' || history.points.length >= 100 && min && history.first > min;
 }
+function renderBeta(beta) {
+    const status = $('#prediction-status');
+    const cards = $('#beta-results');
+    cards.replaceChildren();
+    if (!beta) {
+        status.textContent = 'Pro tento instrument nejsou k dispozici ověřitelná denní data pro betu.';
+        return;
+    }
+    status.textContent = [selected, beta.asOf && `data do ${beta.asOf}`, beta.source].filter(Boolean).join(' · ');
+    const labels = {buy: 'Nákup', sell: 'Prodej', wait: 'Vyčkat'};
+    const reasons = {
+        up: 'Model odhaduje růst s pravděpodobností alespoň 60 %.',
+        down: 'Model odhaduje růst s pravděpodobností nejvýše 40 %.',
+        'insufficient-history': 'Není dost denních cen pro spolehlivě vyhodnotitelný historický test.',
+        stale: 'Poslední data jsou zastaralá nebo se jejich obnovení nezdařilo.',
+        benchmark: 'Model v historickém testu dostatečně nepřekonal jednoduché srovnání nebo mu chybí příklady obou směrů.',
+        uncertain: 'Odhad je příliš blízko 50 %, proto model nedává signál.'
+    };
+    const score = new Intl.NumberFormat('cs-CZ', {minimumFractionDigits: 3, maximumFractionDigits: 3});
+    for (const result of beta.results) {
+        const card = textEl('article', '', 'beta-card');
+        const title = textEl('h3', result.horizon === 1 ? 'Příští obchodní seance' : 'Za 5 obchodních seancí');
+        const signal = textEl('strong', labels[result.signal], 'beta-signal');
+        signal.dataset.signal = result.signal;
+        const probability = Number.isFinite(result.probabilityUp) ? percent.format(result.probabilityUp) : '—';
+        const ev = result.evaluation;
+        const stats = document.createElement('dl');
+        stats.className = 'metrics';
+        const values = [['Modelový odhad růstu', probability]];
+        if (ev) values.push(
+            ['Trefnost směru · model vs. srovnání', `${percent.format(ev.accuracy)} / ${percent.format(ev.baselineAccuracy)}`],
+            ['Brierova chyba · model vs. srovnání', `${score.format(ev.brier)} / ${score.format(ev.baselineBrier)}`]
+        );
+        metrics(stats, values);
+        card.append(title, signal, textEl('p', reasons[result.reason] ?? '', 'muted'), stats);
+        if (ev) card.append(textEl('p', `Historický test: ${ev.samples} odhadů · ${ev.from} až ${ev.to}`, 'muted'));
+        cards.append(card);
+    }
+}
 function draw() {
     $$('[data-period]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.period === period)));
     if (!history) {
@@ -117,6 +156,8 @@ function draw() {
         chartHost.hidden = true;
         metrics($('#indicators'), []);
         metrics($('#prediction-metrics'), []);
+        $('#legacy-prediction-status').textContent = '';
+        $('#beta-results').replaceChildren();
         return;
     }
     chartHost.hidden = !chart;
@@ -147,7 +188,8 @@ function draw() {
         ['SMA 20', formatMoney(last(sma20), currency)], ['SMA 50', formatMoney(last(sma50), currency)],
         ['RSI 14', rsi.length ? last(rsi).toFixed(1) : '—']
     ]);
-    $('#prediction-status').textContent = experiment
+    renderBeta(history.beta);
+    $('#legacy-prediction-status').textContent = experiment
         ? `${selected} · ${experiment.observations} vyhodnocených seancí (${experiment.first} až ${experiment.last})`
         : 'Historie je pro srovnání příliš krátká.';
     metrics($('#prediction-metrics'), experiment ? [
