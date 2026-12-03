@@ -1,5 +1,6 @@
 import {api} from './api.js';
 import {monthStart} from './periods.mjs';
+import {tradeId} from './tradeId.mjs';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -305,7 +306,7 @@ form.addEventListener('submit', async event => {
     if (submitting) return;
     const data = Object.fromEntries(new FormData(form));
     const signature = JSON.stringify(data);
-    if (pendingSubmission?.signature !== signature) pendingSubmission = {signature, id: crypto.randomUUID()};
+    if (pendingSubmission?.signature !== signature) pendingSubmission = {signature, id: tradeId()};
     submitting = true;
     $('#trade-fields').disabled = true;
     $('#portfolio-status').textContent = 'Ukládám transakci…';
